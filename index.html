@@ -1,0 +1,186 @@
+<label for="leagueSelect">League:</label>
+<select id="leagueSelect" onchange="loadMatches()">
+  <option value="39">Premier League</option>
+  <option value="140">La Liga</option>
+  <option value="135">Serie A</option>
+  <option value="78">Bundesliga</option>
+</select>
+
+<label for="dateSelect">Match Date:</label>
+<input type="date" id="dateSelect" />
+
+<button onclick="changeDate(-1)">Previous Day</button>
+<button onclick="changeDate(1)">Next Day</button>
+<button onclick="resetToday()">Today</button>
+<button onclick="loadWeekend()">Weekend</button>
+
+<div id="matchesContainer"></div>
+
+<hr>
+
+<div id="favoritesContainer"></div>
+
+<script>
+let favoriteTeams = new Set();
+const BACKEND_URL = "http://localhost:3000";
+
+function formatDate(date) {
+  return date.toISOString().split("T")[0];
+}
+
+// Load favorites from localStorage
+function loadFavoritesFromStorage() {
+  const stored = localStorage.getItem("favoriteTeams");
+  if (stored) {
+    favoriteTeams = new Set(JSON.parse(stored));
+  }
+}
+
+// Save favorites to localStorage
+function saveFavoritesToStorage() {
+  localStorage.setItem("favoriteTeams", JSON.stringify(Array.from(favoriteTeams)));
+}
+
+function changeDate(offset) {
+  const dateInput = document.getElementById("dateSelect");
+  const currentDate = new Date(dateInput.value);
+  currentDate.setDate(currentDate.getDate() + offset);
+  dateInput.value = formatDate(currentDate);
+  loadMatches();
+}
+
+function resetToday() {
+  const today = new Date();
+  document.getElementById("dateSelect").value = formatDate(today);
+  loadMatches();
+}
+
+function toggleFavorite(teamId, teamName) {
+  if (favoriteTeams.has(teamId)) {
+    favoriteTeams.delete(teamId);
+    alert(`${teamName} removed from favorites`);
+  } else {
+    favoriteTeams.add(teamId);
+    alert(`${teamName} added to favorites`);
+  }
+  saveFavoritesToStorage();
+  loadFavorites();
+}
+
+async function loadWeekend() {
+  const leagueId = document.getElementById("leagueSelect").value;
+  const today = new Date();
+  const day = today.getDay();
+
+  const saturday = new Date(today);
+  saturday.setDate(today.getDate() + ((6 - day + 7) % 7));
+  const sunday = new Date(saturday);
+  sunday.setDate(saturday.getDate() + 1);
+
+  const weekendDates = [formatDate(saturday), formatDate(sunday)];
+  const container = document.getElementById("matchesContainer");
+  container.innerHTML = "";
+
+  for (const date of weekendDates) {
+    const response = await fetch(`${BACKEND_URL}/fixtures?league=${leagueId}&date=${date}`);
+    const data = await response.json();
+
+    const dayHeader = document.createElement("h2");
+    dayHeader.textContent = `Matches on ${date}`;
+    container.appendChild(dayHeader);
+
+    for (const match of data.response) {
+      const odds = match.odds || { home: "-", draw: "-", away: "-" };
+      const probs = match.probs || { win: "-", draw: "-", lose: "-" };
+
+      const card = document.createElement("div");
+      card.className = "tip-card";
+      card.innerHTML = `
+        <h3>${match.teams.home.name} vs ${match.teams.away.name}</h3>
+        <p>Date: ${new Date(match.fixture.date).toLocaleString()}</p>
+        <div class="tip-odds">Odds: ${odds.home} – ${odds.draw} – ${odds.away}</div>
+        <div class="tip-recommend">Recommended Bet: ${probs.win > 50 ? match.teams.home.name + " to win" : "Over 2.5 Goals"}</div>
+        <div class="probability-container">
+          <div class="circle" style="--percent:${probs.win}%;" data-label="Win">${probs.win}%</div>
+          <div class="circle" style="--percent:${probs.draw}%;" data-label="Draw">${probs.draw}%</div>
+          <div class="circle" style="--percent:${probs.lose}%;" data-label="Lose">${probs.lose}%</div>
+        </div>
+        <button onclick="toggleFavorite(${match.teams.home.id}, '${match.teams.home.name}')">⭐ ${match.teams.home.name}</button>
+        <button onclick="toggleFavorite(${match.teams.away.id}, '${match.teams.away.name}')">⭐ ${match.teams.away.name}</button>
+      `;
+      container.appendChild(card);
+    }
+  }
+}
+
+async function loadMatches() {
+  const leagueId = document.getElementById("leagueSelect").value;
+  const date = document.getElementById("dateSelect").value || formatDate(new Date());
+
+  const response = await fetch(`${BACKEND_URL}/fixtures?league=${leagueId}&date=${date}`);
+  const data = await response.json();
+  const container = document.getElementById("matchesContainer");
+  container.innerHTML = "";
+
+  for (const match of data.response) {
+    const odds = match.odds || { home: "-", draw: "-", away: "-" };
+    const probs = match.probs || { win: "-", draw: "-", lose: "-" };
+
+    const card = document.createElement("div");
+    card.className = "tip-card";
+    card.innerHTML = `
+      <h3>${match.teams.home.name} vs ${match.teams.away.name}</h3>
+      <p>Date: ${new Date(match.fixture.date).toLocaleString()}</p>
+      <div class="tip-odds">Odds: ${odds.home} – ${odds.draw} – ${odds.away}</div>
+      <div class="tip-recommend">Recommended Bet: ${probs.win > 50 ? match.teams.home.name + " to win" : "Over 2.5 Goals"}</div>
+      <div class="probability-container">
+        <div class="circle" style="--percent:${probs.win}%;" data-label="Win">${probs.win}%</div>
+        <div class="circle" style="--percent:${probs.draw}%;" data-label="Draw">${probs.draw}%</div>
+        <div class="circle" style="--percent:${probs.lose}%;" data-label="Lose">${probs.lose}%</div>
+      </div>
+      <button onclick="toggleFavorite(${match.teams.home.id}, '${match.teams.home.name}')">⭐ ${match.teams.home.name}</button>
+      <button onclick="toggleFavorite(${match.teams.away.id}, '${match.teams.away.name}')">⭐ ${match.teams.away.name}</button>
+    `;
+    container.appendChild(card);
+  }
+}
+
+async function loadFavorites() {
+  if (favoriteTeams.size === 0) {
+    document.getElementById("favoritesContainer").innerHTML = "<p>No favorites selected yet.</p>";
+    return;
+  }
+
+  const teamIds = Array.from(favoriteTeams).join(",");
+  const response = await fetch(`${BACKEND_URL}/favorites?teams=${teamIds}`);
+  const data = await response.json();
+  const container = document.getElementById("favoritesContainer");
+  container.innerHTML = "<h2>Favorites</h2>";
+
+  for (const match of data.response) {
+    const odds = match.odds || { home: "-", draw: "-", away: "-" };
+    const probs = match.probs || { win: "-", draw: "-", lose: "-" };
+
+    const card = document.createElement("div");
+    card.className = "tip-card";
+    card.innerHTML = `
+      <h3>${match.teams.home.name} vs ${match.teams.away.name}</h3>
+      <p>Date: ${new Date(match.fixture.date).toLocaleString()}</p>
+      <div class="tip-odds">Odds: ${odds.home} – ${odds.draw} – ${odds.away}</div>
+      <div class="tip-recommend">Recommended Bet: ${probs.win > 50 ? match.teams.home.name + " to win" : "Over 2.5 Goals"}</div>
+      <div class="probability-container">
+        <div class="circle" style="--percent:${probs.win}%;" data-label="Win">${probs.win}%</div>
+        <div class="circle" style="--percent:${probs.draw}%;" data-label="Draw">${probs.draw}%</div>
+        <div class="circle" style="--percent:${probs.lose}%;" data-label="Lose">${probs.lose}%</div>
+      </div>
+    `;
+    container.appendChild(card);
+  }
+}
+
+// Initialize
+loadFavoritesFromStorage();
+document.getElementById("dateSelect").value = formatDate(new Date());
+loadMatches();
+loadFavorites();
+</script>
